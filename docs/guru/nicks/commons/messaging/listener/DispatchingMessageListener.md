@@ -11,6 +11,8 @@ Abstract base class for Kafka listeners that dispatch incoming messages to `Mess
 - Runtime exceptions are logged (with a hint to check the DLQ) and rethrown, so the broker retries / dead-letters the message.
 - Constants `CONDITIONAL_PROPERTY_PREFIX` (`spring.cloud.stream.bindings.`) and `CONDITIONAL_PROPERTY_SUFFIX` (`-in-0.destination`) define the property that gates listener beans via `@ConditionalOnPropertyNotBlank`.
 - One message type must have only one consumer per listener ID, otherwise redelivery could hit both consumers and cause side effects.
+- WARNING: the injected `ObjectMapper` must NOT have polymorphic type handling enabled (`activateDefaultTyping(...)` / `activateDefaultTypingAsProperty(...)`): message payloads come from a shared Kafka topic and are therefore attacker-influenceable, so polymorphic deserialization would become an unsafe deserialization sink.
+- Payloads are never logged raw - they are JSON-serialized and passed through `JsonUtils.maskSensitiveJsonFields(...)`, both on the happy path and on the consumption-failure / no-consumer paths.
 
 ## Quick Start
 

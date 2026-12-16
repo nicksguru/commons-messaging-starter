@@ -36,6 +36,11 @@ import static guru.nicks.commons.validation.dsl.ValiDsl.checkNotNull;
  * {@link #CONDITIONAL_PROPERTY_PREFIX}, and SUFFIX is {@link #CONDITIONAL_PROPERTY_SUFFIX}) to make them shared
  * components - even in some apps don't need them.
  * <p>
+ * WARNING: the injected {@link ObjectMapper} must NOT have polymorphic type handling enabled
+ * ({@code activateDefaultTyping(...)} / {@code activateDefaultTypingAsProperty(...)}): message payloads come from a
+ * shared Kafka topic and are therefore attacker-influenceable, so polymorphic deserialization would become an unsafe
+ * deserialization sink.
+ * <p>
  */
 @RequiredArgsConstructor
 @Slf4j
@@ -107,8 +112,9 @@ public abstract class DispatchingMessageListener implements Consumer<Message<Map
                     consumer -> consumeMessage(message, consumer),
                     () -> ignoreMessage(message));
         } catch (RuntimeException e) {
+            // not the raw payload - it may contain personal data, and attackers can deliberately trigger this path
             log.error("Message consumption failed, retrying; see DLQ if retries don't help. Reason: {}. Payload: {}.",
-                    e.getMessage(), message.getPayload());
+                    e.getMessage(), toMaskedJson(message.getPayload()));
             throw e;
         }
     }
@@ -168,7 +174,23 @@ public abstract class DispatchingMessageListener implements Consumer<Message<Map
      * @param message message
      */
     protected void ignoreMessage(Message<Map<String, Object>> message) {
-        log.warn("No message consumer found in listener [{}] for {}", getClass().getName(), message.getPayload());
+        // not the raw payload - it may contain personal data
+        log.warn("No message consumer found in listener [{}] for {}", getClass().getName(),
+                toMaskedJson(message.getPayload()));
+    }
+
+    /**
+     * Converts the given payload to JSON with sensitive fields masked, for logging purposes.
+     *
+     * @param payload payload to convert
+     * @return masked JSON, or a placeholder if the payload can't be serialized
+     */
+    private String toMaskedJson(Object payload) {
+        try {
+            return JsonUtils.maskSensitiveJsonFields(objectMapper.writeValueAsString(payload));
+        } catch (JsonProcessingException e) {
+            return "<unserializable payload>";
+        }
     }
 
     /**
